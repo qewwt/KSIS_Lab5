@@ -11,10 +11,9 @@ app = Flask(__name__)
 STORAGE_ROOT = Path("./storage").resolve()
 STORAGE_ROOT.mkdir(exist_ok=True)
 
-
+#Преобразует URL-путь в абсолютный Path
+#Возвращает None при попытке directory traversal
 def resolve_path(url_path: str):
-    """Преобразует URL-путь в абсолютный Path.
-    Возвращает None при попытке directory traversal."""
     clean = url_path.lstrip("/")
     resolved = (STORAGE_ROOT / clean).resolve()
     if not str(resolved).startswith(str(STORAGE_ROOT)):
@@ -27,35 +26,17 @@ def format_datetime(ts: float) -> str:
         "%a, %d %b %Y %H:%M:%S GMT"
     )
 
-
-# PUT — загрузка файла или копирование (заголовок X-Copy-From)
+# PUT — загрузка файла
 @app.route("/<path:file_path>", methods=["PUT"])
 def put_file(file_path):
     target = resolve_path(file_path)
     if target is None:
         return jsonify({"error": "Forbidden path"}), 403
 
-    copy_from = request.headers.get("X-Copy-From")
-
-    if copy_from:
-        #Копирование файла
-        source = resolve_path(copy_from)
-        if source is None:
-            return jsonify({"error": "Forbidden source path"}), 403
-        if not source.exists():
-            return jsonify({"error": "Source file not found"}), 404
-        if not source.is_file():
-            return jsonify({"error": "Source is not a file"}), 400
-        target.parent.mkdir(parents=True, exist_ok=True)
-        created = not target.exists()
-        shutil.copy2(source, target)
-        return Response(status=201 if created else 200)
-    else:
-        #Загрузка из тела запроса
-        target.parent.mkdir(parents=True, exist_ok=True)
-        created = not target.exists()
-        target.write_bytes(request.get_data())
-        return Response(status=201 if created else 200)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    created = not target.exists()
+    target.write_bytes(request.get_data())
+    return Response(status=201 if created else 200)
 
 
 # GET — файл или листинг каталога (JSON)
@@ -67,7 +48,7 @@ def get_resource(file_path=""):
         return jsonify({"error": "Forbidden path"}), 403
     if not target.exists():
         return jsonify({"error": "Not found"}), 404
-
+    # Каталог: возвращаем JSON-список вложенных файлов и папок
     if target.is_dir():
         entries = []
         for entry in sorted(target.iterdir()):
